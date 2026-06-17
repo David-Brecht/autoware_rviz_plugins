@@ -38,4 +38,9 @@
     type="rviz_plugins::MissionCheckpointTool"
     base_class_type="rviz_common::Tool">
   </class>
+  <class name="rviz_plugins/PlanningFactor"
+    type="rviz_plugins::AutowarePlanningFactorDisplay"
+    base_class_type="rviz_common::Display">
+    <description>Display control points of autoware_internal_planning_msgs::PlanningFactorArray</description>
+  </class>
 </library>

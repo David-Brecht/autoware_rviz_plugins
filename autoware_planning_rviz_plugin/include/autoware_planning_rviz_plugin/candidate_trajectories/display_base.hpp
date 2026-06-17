@@ -27,6 +27,7 @@
 #include <rviz_rendering/objects/movable_text.hpp>
 
 #include <autoware_internal_planning_msgs/msg/candidate_trajectories.hpp>
+#include <autoware_internal_planning_msgs/msg/candidate_trajectory.hpp>
 #include <autoware_internal_planning_msgs/msg/scored_candidate_trajectories.hpp>
 
 #include <OgreManualObject.h>
@@ -69,6 +70,9 @@ protected:
   // Common visualization methods
   void resizeManualObjects(size_t num_trajectories);
   void clearManualObjects();
+  void visualizeFootprintAndPoint(
+    const autoware_internal_planning_msgs::msg::CandidateTrajectory & trajectory,
+    const size_t traj_idx);
 
   // Common properties - topic first for UI display order
   rviz_common::properties::RosTopicProperty property_topic_;
@@ -94,6 +98,22 @@ protected:
   rviz_common::properties::BoolProperty property_velocity_color_view_;
   rviz_common::properties::ColorProperty property_velocity_color_;
 
+  // Footprint visualization properties
+  rviz_common::properties::BoolProperty property_footprint_view_;
+  rviz_common::properties::FloatProperty property_footprint_alpha_;
+  rviz_common::properties::ColorProperty property_footprint_color_;
+  rviz_common::properties::FloatProperty property_vehicle_length_;
+  rviz_common::properties::FloatProperty property_vehicle_width_;
+  rviz_common::properties::FloatProperty property_rear_overhang_;
+  rviz_common::properties::FloatProperty property_offset_;
+
+  // Point visualization properties
+  rviz_common::properties::BoolProperty property_point_view_;
+  rviz_common::properties::FloatProperty property_point_alpha_;
+  rviz_common::properties::ColorProperty property_point_color_;
+  rviz_common::properties::FloatProperty property_point_radius_;
+  rviz_common::properties::FloatProperty property_point_offset_;
+
   // Generator visualization properties
   rviz_common::properties::BoolProperty property_generator_text_view_;
   rviz_common::properties::FloatProperty property_generator_text_scale_;
@@ -101,6 +121,8 @@ protected:
   // Common data members
   std::vector<Ogre::ManualObject *> path_manual_objects_;
   std::vector<Ogre::ManualObject *> velocity_manual_objects_;
+  std::vector<Ogre::ManualObject *> footprint_manual_objects_;
+  std::vector<Ogre::ManualObject *> point_manual_objects_;
   std::vector<rviz_rendering::MovableText *> generator_texts_;
   std::vector<Ogre::SceneNode *> generator_text_nodes_;
 

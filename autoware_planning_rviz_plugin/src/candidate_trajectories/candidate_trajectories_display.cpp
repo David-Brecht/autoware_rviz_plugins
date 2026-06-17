@@ -63,6 +63,18 @@ AutowareCandidateTrajectoriesDisplay::AutowareCandidateTrajectoriesDisplay()
   connect(
     &this->property_velocity_color_view_, SIGNAL(changed()), this, SLOT(updateVisualization()));
   connect(&this->property_velocity_color_, SIGNAL(changed()), this, SLOT(updateVisualization()));
+  connect(&this->property_footprint_view_, SIGNAL(changed()), this, SLOT(updateVisualization()));
+  connect(&this->property_footprint_alpha_, SIGNAL(changed()), this, SLOT(updateVisualization()));
+  connect(&this->property_footprint_color_, SIGNAL(changed()), this, SLOT(updateVisualization()));
+  connect(&this->property_vehicle_length_, SIGNAL(changed()), this, SLOT(updateVisualization()));
+  connect(&this->property_vehicle_width_, SIGNAL(changed()), this, SLOT(updateVisualization()));
+  connect(&this->property_rear_overhang_, SIGNAL(changed()), this, SLOT(updateVisualization()));
+  connect(&this->property_offset_, SIGNAL(changed()), this, SLOT(updateVisualization()));
+  connect(&this->property_point_view_, SIGNAL(changed()), this, SLOT(updateVisualization()));
+  connect(&this->property_point_alpha_, SIGNAL(changed()), this, SLOT(updateVisualization()));
+  connect(&this->property_point_color_, SIGNAL(changed()), this, SLOT(updateVisualization()));
+  connect(&this->property_point_radius_, SIGNAL(changed()), this, SLOT(updateVisualization()));
+  connect(&this->property_point_offset_, SIGNAL(changed()), this, SLOT(updateVisualization()));
   connect(
     &this->property_generator_text_view_, SIGNAL(changed()), this, SLOT(updateVisualization()));
   connect(
@@ -346,6 +358,7 @@ void AutowareCandidateTrajectoriesDisplay::processMessage(
 
     path_obj->end();
     vel_obj->end();
+    this->visualizeFootprintAndPoint(trajectory, traj_idx);
   }
 
   // Visualize generator names

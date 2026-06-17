@@ -37,6 +37,9 @@ ament_auto_add_library(autoware_planning_rviz_plugin SHARED
   include/autoware_planning_rviz_plugin/mission_checkpoint/mission_checkpoint.hpp
   src/mission_checkpoint/mission_checkpoint.cpp
   src/tools/max_velocity.cpp
+  # planning factor
+  include/autoware_planning_rviz_plugin/planning_factor/display.hpp
+  src/planning_factor/display.cpp
 )
 
 target_link_libraries(autoware_planning_rviz_plugin

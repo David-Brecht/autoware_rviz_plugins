@@ -17,7 +17,9 @@
 #include <autoware_utils/geometry/geometry.hpp>
 #include <autoware_vehicle_info_utils/vehicle_info_utils.hpp>
 #include <rviz_common/display_context.hpp>
+#include <rviz_common/properties/parse_color.hpp>
 #include <rviz_common/validate_floats.hpp>
+#include <tf2/utils.hpp>
 
 #include <OgreManualObject.h>
 #include <OgreMaterialManager.h>
@@ -25,6 +27,7 @@
 #include <OgreSceneNode.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <memory>
 
@@ -56,6 +59,18 @@ CandidateTrajectoriesDisplayBase<MessageType>::CandidateTrajectoriesDisplayBase(
   property_velocity_scale_{"Scale", 0.3, "", &property_velocity_view_},
   property_velocity_color_view_{"Constant Color", false, "", &property_velocity_view_},
   property_velocity_color_{"Color", Qt::black, "", &property_velocity_view_},
+  property_footprint_view_{"View Footprint", false, "", this},
+  property_footprint_alpha_{"Alpha", 1.0, "", &property_footprint_view_},
+  property_footprint_color_{"Color", QColor(230, 230, 50), "", &property_footprint_view_},
+  property_vehicle_length_{"Vehicle Length", 4.77, "", &property_footprint_view_},
+  property_vehicle_width_{"Vehicle Width", 1.83, "", &property_footprint_view_},
+  property_rear_overhang_{"Rear Overhang", 1.03, "", &property_footprint_view_},
+  property_offset_{"Offset from BaseLink", 0.0, "", &property_footprint_view_},
+  property_point_view_{"View Point", false, "", this},
+  property_point_alpha_{"Alpha", 1.0, "", &property_point_view_},
+  property_point_color_{"Color", QColor(0, 60, 255), "", &property_point_view_},
+  property_point_radius_{"Radius", 0.1, "", &property_point_view_},
+  property_point_offset_{"Offset", 0.0, "", &property_point_view_},
   property_generator_text_view_{"View Generator Names", true, "", this},
   property_generator_text_scale_{"Generator Text Scale", 0.5, "", &property_generator_text_view_}
 {
@@ -71,6 +86,12 @@ CandidateTrajectoriesDisplayBase<MessageType>::~CandidateTrajectoriesDisplayBase
       this->scene_manager_->destroyManualObject(obj);
     }
     for (auto * obj : velocity_manual_objects_) {
+      this->scene_manager_->destroyManualObject(obj);
+    }
+    for (auto * obj : footprint_manual_objects_) {
+      this->scene_manager_->destroyManualObject(obj);
+    }
+    for (auto * obj : point_manual_objects_) {
       this->scene_manager_->destroyManualObject(obj);
     }
     for (auto * text : generator_texts_) {
@@ -111,6 +132,12 @@ void CandidateTrajectoriesDisplayBase<MessageType>::reset()
     obj->clear();
   }
   for (auto * obj : velocity_manual_objects_) {
+    obj->clear();
+  }
+  for (auto * obj : footprint_manual_objects_) {
+    obj->clear();
+  }
+  for (auto * obj : point_manual_objects_) {
     obj->clear();
   }
   for (auto * text : generator_texts_) {
@@ -209,6 +236,14 @@ void CandidateTrajectoriesDisplayBase<MessageType>::initializePropertyConstraint
   property_velocity_alpha_.setMax(1.0);
   property_velocity_scale_.setMin(0.1);
   property_velocity_scale_.setMax(10.0);
+  property_footprint_alpha_.setMin(0.0);
+  property_footprint_alpha_.setMax(1.0);
+  property_vehicle_length_.setMin(0.0);
+  property_vehicle_width_.setMin(0.0);
+  property_rear_overhang_.setMin(0.0);
+  property_point_alpha_.setMin(0.0);
+  property_point_alpha_.setMax(1.0);
+  property_point_radius_.setMin(0.0);
   property_generator_text_scale_.setMin(0.1);
   property_generator_text_scale_.setMax(10.0);
 }
@@ -220,22 +255,36 @@ void CandidateTrajectoriesDisplayBase<MessageType>::resizeManualObjects(size_t n
   while (path_manual_objects_.size() < num_trajectories) {
     auto * path_obj = this->scene_manager_->createManualObject();
     auto * vel_obj = this->scene_manager_->createManualObject();
+    auto * footprint_obj = this->scene_manager_->createManualObject();
+    auto * point_obj = this->scene_manager_->createManualObject();
     path_obj->setDynamic(true);
     vel_obj->setDynamic(true);
+    footprint_obj->setDynamic(true);
+    point_obj->setDynamic(true);
     this->scene_node_->attachObject(path_obj);
     this->scene_node_->attachObject(vel_obj);
+    this->scene_node_->attachObject(footprint_obj);
+    this->scene_node_->attachObject(point_obj);
     path_manual_objects_.push_back(path_obj);
     velocity_manual_objects_.push_back(vel_obj);
+    footprint_manual_objects_.push_back(footprint_obj);
+    point_manual_objects_.push_back(point_obj);
   }
 
   // Remove excess objects
   while (path_manual_objects_.size() > num_trajectories) {
     auto * path_obj = path_manual_objects_.back();
     auto * vel_obj = velocity_manual_objects_.back();
+    auto * footprint_obj = footprint_manual_objects_.back();
+    auto * point_obj = point_manual_objects_.back();
     this->scene_manager_->destroyManualObject(path_obj);
     this->scene_manager_->destroyManualObject(vel_obj);
+    this->scene_manager_->destroyManualObject(footprint_obj);
+    this->scene_manager_->destroyManualObject(point_obj);
     path_manual_objects_.pop_back();
     velocity_manual_objects_.pop_back();
+    footprint_manual_objects_.pop_back();
+    point_manual_objects_.pop_back();
   }
 }
 
@@ -248,6 +297,103 @@ void CandidateTrajectoriesDisplayBase<MessageType>::clearManualObjects()
   for (auto * obj : velocity_manual_objects_) {
     obj->clear();
   }
+  for (auto * obj : footprint_manual_objects_) {
+    obj->clear();
+  }
+  for (auto * obj : point_manual_objects_) {
+    obj->clear();
+  }
+}
+
+template <typename MessageType>
+void CandidateTrajectoriesDisplayBase<MessageType>::visualizeFootprintAndPoint(
+  const autoware_internal_planning_msgs::msg::CandidateTrajectory & trajectory,
+  const size_t traj_idx)
+{
+  if (trajectory.points.empty()) {
+    return;
+  }
+
+  auto * footprint_obj = footprint_manual_objects_[traj_idx];
+  auto * point_obj = point_manual_objects_[traj_idx];
+
+  footprint_obj->estimateVertexCount(trajectory.points.size() * 4 * 2);
+  footprint_obj->begin("BaseWhiteNoLighting", Ogre::RenderOperation::OT_LINE_LIST);
+  point_obj->estimateVertexCount(trajectory.points.size() * 3 * 8);
+  point_obj->begin("BaseWhiteNoLighting", Ogre::RenderOperation::OT_TRIANGLE_LIST);
+
+  const float offset_from_baselink = property_offset_.getFloat();
+  const float top =
+    property_vehicle_length_.getFloat() - property_rear_overhang_.getFloat() - offset_from_baselink;
+  const float bottom = -property_rear_overhang_.getFloat() + offset_from_baselink;
+  const float left = -property_vehicle_width_.getFloat() / 2.0f;
+  const float right = property_vehicle_width_.getFloat() / 2.0f;
+
+  for (const auto & point : trajectory.points) {
+    const auto & pose = point.pose;
+
+    if (property_footprint_view_.getBool()) {
+      Ogre::ColourValue color =
+        rviz_common::properties::qtToOgre(property_footprint_color_.getColor());
+      color.a = property_footprint_alpha_.getFloat();
+
+      const std::array<float, 4> lon_offset_vec{top, top, bottom, bottom};
+      const std::array<float, 4> lat_offset_vec{left, right, right, left};
+      const Eigen::Quaternionf quat(
+        static_cast<float>(pose.orientation.w), static_cast<float>(pose.orientation.x),
+        static_cast<float>(pose.orientation.y), static_cast<float>(pose.orientation.z));
+
+      for (int f_idx = 0; f_idx < 4; ++f_idx) {
+        {
+          const Eigen::Vector3f offset_vec{
+            lon_offset_vec.at(f_idx), lat_offset_vec.at(f_idx), 0.0f};
+          const auto offset_to_edge = quat * offset_vec;
+          footprint_obj->position(
+            pose.position.x + offset_to_edge.x(), pose.position.y + offset_to_edge.y(),
+            pose.position.z);
+          footprint_obj->colour(color);
+        }
+        {
+          const Eigen::Vector3f offset_vec{
+            lon_offset_vec.at((f_idx + 1) % 4), lat_offset_vec.at((f_idx + 1) % 4), 0.0f};
+          const auto offset_to_edge = quat * offset_vec;
+          footprint_obj->position(
+            pose.position.x + offset_to_edge.x(), pose.position.y + offset_to_edge.y(),
+            pose.position.z);
+          footprint_obj->colour(color);
+        }
+      }
+    }
+
+    if (property_point_view_.getBool()) {
+      Ogre::ColourValue color = rviz_common::properties::qtToOgre(property_point_color_.getColor());
+      color.a = property_point_alpha_.getFloat();
+
+      const double offset = property_point_offset_.getFloat();
+      const double yaw = tf2::getYaw(pose.orientation);
+      const double base_x = pose.position.x + offset * std::cos(yaw);
+      const double base_y = pose.position.y + offset * std::sin(yaw);
+      const double base_z = pose.position.z;
+      const double radius = property_point_radius_.getFloat();
+
+      for (size_t s_idx = 0; s_idx < 8; ++s_idx) {
+        const double current_angle = static_cast<double>(s_idx) / 8.0 * 2.0 * M_PI;
+        const double next_angle = static_cast<double>(s_idx + 1) / 8.0 * 2.0 * M_PI;
+        point_obj->position(
+          base_x + radius * std::cos(current_angle), base_y + radius * std::sin(current_angle),
+          base_z);
+        point_obj->colour(color);
+        point_obj->position(
+          base_x + radius * std::cos(next_angle), base_y + radius * std::sin(next_angle), base_z);
+        point_obj->colour(color);
+        point_obj->position(base_x, base_y, base_z);
+        point_obj->colour(color);
+      }
+    }
+  }
+
+  footprint_obj->end();
+  point_obj->end();
 }
 
 // Slot implementations moved to derived classes for proper Qt MOC support
