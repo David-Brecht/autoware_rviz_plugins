@@ -21,6 +21,7 @@
 #include <rviz_common/properties/enum_property.hpp>
 
 #include <autoware_internal_planning_msgs/msg/candidate_trajectories.hpp>
+#include <std_msgs/msg/int32.hpp>
 
 #include <memory>
 #include <vector>
@@ -37,10 +38,13 @@ public:
   AutowareCandidateTrajectoriesDisplay();
   ~AutowareCandidateTrajectoriesDisplay() override;
 
+  void onInitialize() override;
+
 protected Q_SLOTS:
   void updateVisualization();
   void updateColoringModeVisibility();
   void onTopicChanged();
+  void onHoverTopicChanged();
 
 protected:
   // Override base class virtual methods
@@ -71,9 +75,29 @@ protected:
   // Helper method for non-scored trajectory coloring
   std::unique_ptr<Ogre::ColourValue> setColorDependsOnIndex(const size_t index);
 
+  // Trajectory visibility group
+  rviz_common::properties::Property property_trajectory_visibility_group_{
+    "Trajectory Visibility", QVariant(), "Show/hide individual trajectories", this};
+
+  // Hover highlight topic
+  rviz_common::properties::RosTopicProperty property_hover_topic_{
+    "Hover Index Topic",
+    "/trajectory_selector_gui/hover_trajectory_index",
+    "std_msgs/msg/Int32",
+    "Int32 topic publishing hovered trajectory index (-1 = none)",
+    this};
+
 private:
   std::vector<QColor> index_colors_;
   void updateIndexColors();
+
+  std::vector<rviz_common::properties::BoolProperty *> trajectory_visibility_props_;
+  void syncTrajectoryVisibilityProperties(
+    const autoware_internal_planning_msgs::msg::CandidateTrajectories::ConstSharedPtr & msg);
+
+  int hover_trajectory_index_{-1};
+  rclcpp::Subscription<std_msgs::msg::Int32>::SharedPtr hover_subscription_;
+  void setupHoverSubscription();
 };
 }  // namespace rviz_plugins
 

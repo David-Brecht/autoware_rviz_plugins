@@ -15,6 +15,7 @@
 #include "autoware_planning_rviz_plugin/candidate_trajectories/candidate_trajectories_display.hpp"
 
 #include <autoware_utils/geometry/geometry.hpp>
+#include <std_msgs/msg/int32.hpp>
 #include <autoware_vehicle_info_utils/vehicle_info_utils.hpp>
 #include <pluginlib/class_list_macros.hpp>
 #include <rclcpp/rclcpp.hpp>
@@ -90,13 +91,17 @@ AutowareCandidateTrajectoriesDisplay::AutowareCandidateTrajectoriesDisplay()
   connect(
     &this->property_coloring_mode_, SIGNAL(changed()), this, SLOT(updateColoringModeVisibility()));
   connect(&this->property_topic_, SIGNAL(changed()), this, SLOT(onTopicChanged()));
+  connect(&this->property_hover_topic_, SIGNAL(changed()), this, SLOT(onHoverTopicChanged()));
 
   setupColoringModes();
 }
 
 AutowareCandidateTrajectoriesDisplay::~AutowareCandidateTrajectoriesDisplay()
 {
-  // Clean up any remaining resources
+  for (auto * prop : trajectory_visibility_props_) {
+    delete prop;
+  }
+  trajectory_visibility_props_.clear();
   index_colors_.clear();
 }
 
@@ -124,6 +129,14 @@ void AutowareCandidateTrajectoriesDisplay::updateColoringModeVisibility()
   updateVisualization();
 }
 
+void AutowareCandidateTrajectoriesDisplay::onInitialize()
+{
+  CandidateTrajectoriesDisplayBase<
+    autoware_internal_planning_msgs::msg::CandidateTrajectories>::onInitialize();
+  property_hover_topic_.initialize(this->context_->getRosNodeAbstraction());
+  setupHoverSubscription();
+}
+
 void AutowareCandidateTrajectoriesDisplay::onTopicChanged()
 {
   // Automatically subscribe when topic changes
@@ -131,6 +144,34 @@ void AutowareCandidateTrajectoriesDisplay::onTopicChanged()
   if (this->isEnabled()) {
     this->subscribe();
   }
+}
+
+void AutowareCandidateTrajectoriesDisplay::onHoverTopicChanged()
+{
+  setupHoverSubscription();
+}
+
+void AutowareCandidateTrajectoriesDisplay::setupHoverSubscription()
+{
+  hover_subscription_.reset();
+  if (!this->context_) {
+    return;
+  }
+  auto node_abstract = this->context_->getRosNodeAbstraction().lock();
+  if (!node_abstract) {
+    return;
+  }
+  const auto topic = property_hover_topic_.getTopicStd();
+  if (topic.empty()) {
+    return;
+  }
+  auto node = node_abstract->get_raw_node();
+  hover_subscription_ = node->create_subscription<std_msgs::msg::Int32>(
+    topic, rclcpp::SensorDataQoS(),
+    [this](const std_msgs::msg::Int32::SharedPtr msg) {
+      hover_trajectory_index_ = msg->data;
+      updateVisualization();
+    });
 }
 
 std::unique_ptr<Ogre::ColourValue> AutowareCandidateTrajectoriesDisplay::setColorDependsOnIndex(
@@ -164,6 +205,42 @@ bool AutowareCandidateTrajectoriesDisplay::validateFloats(
   return true;
 }
 
+void AutowareCandidateTrajectoriesDisplay::syncTrajectoryVisibilityProperties(
+  const autoware_internal_planning_msgs::msg::CandidateTrajectories::ConstSharedPtr & msg)
+{
+  const size_t num_trajectories = msg->candidate_trajectories.size();
+
+  // Add checkboxes if we need more
+  while (trajectory_visibility_props_.size() < num_trajectories) {
+    size_t idx = trajectory_visibility_props_.size();
+    auto * prop = new rviz_common::properties::BoolProperty(
+      QString("Trajectory %1").arg(idx), true, "", &property_trajectory_visibility_group_);
+    connect(prop, SIGNAL(changed()), this, SLOT(updateVisualization()));
+    trajectory_visibility_props_.push_back(prop);
+  }
+
+  // Remove excess checkboxes
+  while (trajectory_visibility_props_.size() > num_trajectories) {
+    delete trajectory_visibility_props_.back();
+    trajectory_visibility_props_.pop_back();
+  }
+
+  // Update labels using generator names when available
+  for (size_t traj_idx = 0; traj_idx < num_trajectories; ++traj_idx) {
+    const auto & traj = msg->candidate_trajectories[traj_idx];
+    QString label = QString("Trajectory %1").arg(traj_idx);
+    for (const auto & gen_info : msg->generator_info) {
+      if (gen_info.generator_id.uuid == traj.generator_id.uuid) {
+        label = QString("Trajectory %1 (%2)")
+                  .arg(traj_idx)
+                  .arg(QString::fromStdString(gen_info.generator_name.data));
+        break;
+      }
+    }
+    trajectory_visibility_props_[traj_idx]->setName(label);
+  }
+}
+
 void AutowareCandidateTrajectoriesDisplay::processMessage(
   const autoware_internal_planning_msgs::msg::CandidateTrajectories::ConstSharedPtr msg_ptr)
 {
@@ -193,6 +270,8 @@ void AutowareCandidateTrajectoriesDisplay::processMessage(
   }
 
   const size_t num_trajectories = msg_ptr->candidate_trajectories.size();
+
+  syncTrajectoryVisibilityProperties(msg_ptr);
 
   // Use base class methods for common operations
   this->clearManualObjects();
@@ -233,8 +312,25 @@ void AutowareCandidateTrajectoriesDisplay::processMessage(
       continue;
     }
 
+    if (!trajectory_visibility_props_[traj_idx]->getBool()) {
+      continue;
+    }
+
+    const bool has_hover =
+      hover_trajectory_index_ >= 0 &&
+      hover_trajectory_index_ < static_cast<int>(num_trajectories);
+    const bool is_hovered =
+      has_hover && static_cast<int>(traj_idx) == hover_trajectory_index_;
+    const bool is_dimmed = has_hover && !is_hovered;
+    const float hover_alpha_factor = is_dimmed ? 0.1f : 1.0f;
+
     auto * path_obj = this->path_manual_objects_[traj_idx];
     auto * vel_obj = this->velocity_manual_objects_[traj_idx];
+
+    path_obj->setRenderQueueGroup(
+      is_hovered ? Ogre::RENDER_QUEUE_MAIN + 1 : Ogre::RENDER_QUEUE_MAIN);
+    vel_obj->setRenderQueueGroup(
+      is_hovered ? Ogre::RENDER_QUEUE_MAIN + 1 : Ogre::RENDER_QUEUE_MAIN);
 
     const size_t num_points = trajectory.points.size();
     path_obj->estimateVertexCount(num_points * 2);
@@ -289,7 +385,7 @@ void AutowareCandidateTrajectoriesDisplay::processMessage(
             alpha = this->property_path_alpha_.getFloat() * ratio;
           }
         }
-        color.a = alpha;
+        color.a = alpha * hover_alpha_factor;
 
         // Width calculation - use vehicle width unless constant width is enabled
         float half_width;
@@ -346,7 +442,7 @@ void AutowareCandidateTrajectoriesDisplay::processMessage(
             this->setColorDependsOnVelocity(point.longitudinal_velocity_mps);
           color = *velocity_color;
         }
-        color.a = this->property_velocity_alpha_.getFloat();
+        color.a = this->property_velocity_alpha_.getFloat() * hover_alpha_factor;
 
         vel_obj->position(
           point.pose.position.x, point.pose.position.y,
@@ -358,7 +454,9 @@ void AutowareCandidateTrajectoriesDisplay::processMessage(
 
     path_obj->end();
     vel_obj->end();
-    this->visualizeFootprintAndPoint(trajectory, traj_idx);
+    if (!is_dimmed) {
+      this->visualizeFootprintAndPoint(trajectory, traj_idx);
+    }
   }
 
   // Visualize generator names

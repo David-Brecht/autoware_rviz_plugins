@@ -20,6 +20,7 @@
   <depend>libqt5-widgets</depend>
   <depend>qtbase5-dev</depend>
   <depend>rclcpp</depend>
+  <depend>std_msgs</depend>
   <depend>rviz_2d_overlay_msgs</depend>
   <depend>rviz_2d_overlay_plugins</depend>
   <depend>rviz_common</depend>
